@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
-"""Deterministic Kodak FunSaver 800 Slightly-Aged Disposable 35mm Film Engine (v1.9.1).
+"""Deterministic Kodak FunSaver 800 Early-2MP Lo-Fi Disposable 35mm Film Engine (v2.0.0).
 
 Offline only. Zero external network calls. Uses only Python stdlib, Pillow, and NumPy.
-Calibrated to the golden balance of authentic 2024 Recraft V3 Hard Flash + real Kodak FunSaver 800
-disposable 35mm film prints (rich yet natural vintage saturation, slight neutral matte aging, ZERO yellowing,
-ZERO icy cold blue, and face-preserving ~650px 30mm plastic meniscus lens optics):
-- Face-friendly 30mm plastic meniscus lens optics (~650px lo-fi optical MTF, ZERO digital sharpening, corner softness)
-- Analog YCbCr chroma softness + compact plastic-lens edge lateral chromatic aberration
-- Adaptive black-point anchor + bidirectional de-yellowing & anti-cold-blue neutral highlight guard
-- Balanced nostalgic C-41 dye saturation (alive Kodak film colors; selectively tames only extreme neon chroma > 0.38)
-- Subtle lived-in neutral matte print aging (gentle low-contrast S-curve, softly lifted charcoal blacks, light neutral veil)
-- Neutral uncoated-lens highlight bloom + warm-biased 35mm C-41 anti-halation + 30mm optical vignetting
-- Emulsion-merged 7-segment orange-red quartz LED date imprint (100% typo-free, contrast-safe on bright backgrounds)
-- Organic Kodak ISO 800 silver-halide emulsion grain (fine on flash-lit faces, grittier in underexposed shadows)
+Calibrated to authentic 2024 Recraft V3 Hard Flash + early-2MP lo-fi compact camera (~380px)
+& Kodak FunSaver 800 slightly-aged prints, with 5 subtle C-41 film-tone profiles for multi-photo differentiation:
+- Early-2MP lo-fi optical grid (~380px) + in-memory 4:2:0 JPEG quantization (q=73) + plastic lens corner softness
+- Adaptive black-point anchor + bidirectional neutral highlight guard (zero muddy yellowing, zero icy blue)
+- Balanced slightly-aged C-41 saturation (alive nostalgic colors, selectively tames extreme neon > 0.38)
+- 5 subtle C-41 emulsion profiles (`kodak`, `amber`, `emerald`, `lilac`, `mono_pop`) to differentiate multi-image batches
+- Organic coarse-fine 700px grain + 100% typo-free orange-red 7-segment quartz LED date imprint
 """
 from __future__ import annotations
 
@@ -29,7 +25,7 @@ import warnings
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps, UnidentifiedImageError
 
-VERSION = "1.9.1"
+VERSION = "2.0.0"
 DEFAULT_AUTO_DATE = "'27 01 01"
 DATE_STAMP_RE = re.compile(r"^[0-9' ./:-]{1,16}$")
 RESAMPLE = Image.Resampling
@@ -123,6 +119,39 @@ PRESETS = {
 }
 
 POLISH_MULT = {"light": 0.65, "normal": 1.00, "strong": 1.28}
+
+# Subtle C-41 emulsion profiles for genuine multi-photo palette differentiation (all keep clean whites, zero muddy sepia)
+FILM_TONES = {
+    "kodak": {
+        "shadow_tint": (-0.004, 0.003, 0.003),
+        "mid_shift": (1.000, 1.000, 1.000),
+        "sat_delta": 0.00,
+    },
+    "amber": {
+        # Warm crimson / sunset-orange / chrome-yellow scenes: subtle warm charcoal shadows & warm midtone richness
+        "shadow_tint": (0.006, 0.001, -0.006),
+        "mid_shift": (1.018, 1.002, 0.986),
+        "sat_delta": 0.01,
+    },
+    "emerald": {
+        # Teal backdrop / mint ceramic pool / aurora night: classic Fuji subtle emerald-cyan dark emulsion base
+        "shadow_tint": (-0.008, 0.007, 0.005),
+        "mid_shift": (0.988, 1.005, 1.008),
+        "sat_delta": 0.00,
+    },
+    "lilac": {
+        # Pastel pink-green / dusk lilac clouds: subtle dreamy rose-plum shadow floor
+        "shadow_tint": (0.006, -0.003, 0.008),
+        "mid_shift": (1.010, 0.994, 1.012),
+        "sat_delta": -0.01,
+    },
+    "mono_pop": {
+        # Stark off-white curtain / snow window: crisp neutral graphite shadows, slightly calmer ambient chroma
+        "shadow_tint": (-0.002, 0.000, 0.002),
+        "mid_shift": (1.000, 1.000, 1.002),
+        "sat_delta": -0.05,
+    },
+}
 
 SEGMENTS = {
     "0": (1, 1, 1, 1, 1, 1, 0),
@@ -317,6 +346,7 @@ def apply_balanced_kodak_print_grade(
     chroma_tame: float,
     toe_lift: float,
     shadow_tint: tuple[float, float, float],
+    mid_shift: tuple[float, float, float],
     veil_strength: float,
     mult: float,
 ) -> np.ndarray:
@@ -372,8 +402,12 @@ def apply_balanced_kodak_print_grade(
     eff_sat = np.clip(base_sat * hi_fade * tame, 0.68, 1.05)[..., None]
     s = np.clip(l1[..., None] + (s - l1[..., None]) * eff_sat, 0.0, 1.0)
 
-    # 5. Subtle lived-in neutral matte print shadow floor (NOT dusty gray fog, NOT brown/yellow)
+    # 5. Subtle lived-in C-41 emulsion shadow floor + subtle midtone film-stock nuance (never stains whites!)
     l2 = 0.299 * s[..., 0] + 0.587 * s[..., 1] + 0.114 * s[..., 2]
+    w_mid = (smoothstep(l2, 0.14, 0.42) * (1.0 - smoothstep(l2, 0.68, 0.92)))[..., None]
+    ms = np.array(mid_shift, dtype=np.float32)[None, None, :]
+    s = np.clip(s * (1.0 + w_mid * (ms - 1.0) * m_eff), 0.0, 1.0)
+
     w_deep = np.power(1.0 - smoothstep(l2, 0.0, 0.36), 1.80)[..., None]
     s = s + (toe_lift * m_eff) * w_deep * (1.0 - s)
     st = np.array(shadow_tint, dtype=np.float32)[None, None, :] * m_eff
@@ -649,9 +683,9 @@ def resolve_date_stamp(value: object) -> str:
 
 
 def process_photo(out_dir: Path, conf: dict) -> dict:
-    allowed = {"image", "preset", "polish", "date_stamp", "seed", "index"}
+    allowed = {"image", "preset", "polish", "film_tone", "date_stamp", "seed", "index"}
     if not isinstance(conf, dict) or set(conf) - allowed:
-        raise Invalid("config", "配置字段有误。", "仅支持 image、preset、polish、date_stamp、seed、index。")
+        raise Invalid("config", "配置字段有误。", "仅支持 image、preset、polish、film_tone、date_stamp、seed、index。")
 
     src_path = local_path(conf.get("image"))
     preset = conf.get("preset", "portrait")
@@ -661,6 +695,10 @@ def process_photo(out_dir: Path, conf: dict) -> dict:
     polish = conf.get("polish", "normal")
     if polish not in POLISH_MULT:
         raise Invalid("polish", "光学封装强度无效。", "请选择 light、normal 或 strong。")
+
+    film_tone = conf.get("film_tone", "kodak")
+    if not isinstance(film_tone, str) or film_tone not in FILM_TONES:
+        raise Invalid("film_tone", "胶片色系底色档位无效。", "请选择 kodak、amber、emerald、lilac 或 mono_pop。")
 
     date_text = resolve_date_stamp(conf.get("date_stamp", "auto"))
 
@@ -679,10 +717,11 @@ def process_photo(out_dir: Path, conf: dict) -> dict:
     arr = np.asarray(before, dtype=np.float32) / 255.0
 
     cfg = PRESETS[preset]
+    tone_cfg = FILM_TONES[film_tone]
     mult = POLISH_MULT[polish]
 
-    # Physical Kodak FunSaver 800 balanced slightly-aged print pipeline:
-    # 650px plastic meniscus lens optics -> Edge CA -> Balanced Kodak C-41 slight-aged matte grade -> Neutral bloom & warm halation -> 30mm flash vignette -> Quartz date imprint -> Organic ISO 800 grain
+    # Physical Kodak FunSaver 800 early-2MP lo-fi print pipeline:
+    # ~380px early-2MP optics -> Edge CA -> Balanced C-41 print grade with film_tone nuance -> Neutral bloom & warm halation -> 30mm flash vignette -> Quartz date imprint -> Organic coarse-fine grain
     arr = apply_plastic_meniscus_optics(
         arr,
         cfg["lofi_short_px"],
@@ -696,10 +735,11 @@ def process_photo(out_dir: Path, conf: dict) -> dict:
         arr,
         cfg["contrast"],
         cfg["shoulder"],
-        cfg["sat_scale"],
+        cfg["sat_scale"] + tone_cfg["sat_delta"],
         cfg["chroma_tame"],
         cfg["toe_lift"],
-        cfg["shadow_tint"],
+        tone_cfg["shadow_tint"],
+        tone_cfg["mid_shift"],
         cfg["veil_strength"],
         mult,
     )
@@ -742,6 +782,7 @@ def process_photo(out_dir: Path, conf: dict) -> dict:
             "external_network_urls": 0,
             "preset": preset,
             "polish": polish,
+            "film_tone": film_tone,
             "date_stamp_text": date_text,
             "balanced_kodak_800_applied": True,
             "plastic_lens_optics_applied": True,
