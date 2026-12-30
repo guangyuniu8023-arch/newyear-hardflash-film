@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic Kodak FunSaver 800 Slightly-Aged Disposable 35mm Film Engine (v1.9.0).
+"""Deterministic Kodak FunSaver 800 Slightly-Aged Disposable 35mm Film Engine (v1.9.1).
 
 Offline only. Zero external network calls. Uses only Python stdlib, Pillow, and NumPy.
 Calibrated to the golden balance of authentic 2024 Recraft V3 Hard Flash + real Kodak FunSaver 800
@@ -29,7 +29,7 @@ import warnings
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps, UnidentifiedImageError
 
-VERSION = "1.9.0"
+VERSION = "1.9.1"
 DEFAULT_AUTO_DATE = "'27 01 01"
 DATE_STAMP_RE = re.compile(r"^[0-9' ./:-]{1,16}$")
 RESAMPLE = Image.Resampling
@@ -41,10 +41,10 @@ MAX_DIM = 8192
 # - subtle neutral matte aging (toe_lift=0.024, veil=0.015) with zero yellowing and zero icy blue cast
 PRESETS = {
     "portrait": {
-        "lofi_short_px": 440,
-        "pre_blur_px": 0.24,
-        "ccd_2mp_jpeg_q": 76,
-        "chroma_blur_px": 2.20,
+        "lofi_short_px": 380,
+        "pre_blur_px": 0.26,
+        "ccd_2mp_jpeg_q": 73,
+        "chroma_blur_px": 2.30,
         "ca_px": 1.65,
         "contrast": 1.09,
         "shoulder": 0.934,
@@ -57,14 +57,14 @@ PRESETS = {
         "halation_strength": 0.17,
         "vignette": 0.28,
         "grain_strength": 0.044,
-        "grain_pitch_px": 780.0,
-        "seed": 271901,
+        "grain_pitch_px": 700.0,
+        "seed": 271911,
     },
     "object": {
-        "lofi_short_px": 450,
-        "pre_blur_px": 0.22,
-        "ccd_2mp_jpeg_q": 78,
-        "chroma_blur_px": 2.10,
+        "lofi_short_px": 390,
+        "pre_blur_px": 0.25,
+        "ccd_2mp_jpeg_q": 74,
+        "chroma_blur_px": 2.20,
         "ca_px": 1.70,
         "contrast": 1.10,
         "shoulder": 0.938,
@@ -77,14 +77,14 @@ PRESETS = {
         "halation_strength": 0.18,
         "vignette": 0.29,
         "grain_strength": 0.045,
-        "grain_pitch_px": 790.0,
-        "seed": 271902,
+        "grain_pitch_px": 710.0,
+        "seed": 271912,
     },
     "landscape": {
-        "lofi_short_px": 450,
-        "pre_blur_px": 0.23,
-        "ccd_2mp_jpeg_q": 77,
-        "chroma_blur_px": 2.15,
+        "lofi_short_px": 390,
+        "pre_blur_px": 0.25,
+        "ccd_2mp_jpeg_q": 74,
+        "chroma_blur_px": 2.25,
         "ca_px": 1.75,
         "contrast": 1.09,
         "shoulder": 0.936,
@@ -97,14 +97,14 @@ PRESETS = {
         "halation_strength": 0.19,
         "vignette": 0.29,
         "grain_strength": 0.045,
-        "grain_pitch_px": 785.0,
-        "seed": 271903,
+        "grain_pitch_px": 710.0,
+        "seed": 271913,
     },
     "multi": {
-        "lofi_short_px": 440,
-        "pre_blur_px": 0.24,
-        "ccd_2mp_jpeg_q": 76,
-        "chroma_blur_px": 2.20,
+        "lofi_short_px": 380,
+        "pre_blur_px": 0.26,
+        "ccd_2mp_jpeg_q": 73,
+        "chroma_blur_px": 2.30,
         "ca_px": 1.65,
         "contrast": 1.09,
         "shoulder": 0.934,
@@ -117,8 +117,8 @@ PRESETS = {
         "halation_strength": 0.17,
         "vignette": 0.28,
         "grain_strength": 0.044,
-        "grain_pitch_px": 780.0,
-        "seed": 271904,
+        "grain_pitch_px": 700.0,
+        "seed": 271914,
     },
 }
 
@@ -225,7 +225,7 @@ def apply_plastic_meniscus_optics(
     """
     h, w, _ = rgb.shape
     short_edge = float(min(h, w))
-    eff_short = max(340.0, min(short_edge * 0.80, float(lofi_short_px) / max(0.78, min(mult, 1.22))))
+    eff_short = max(290.0, min(short_edge * 0.78, float(lofi_short_px) / max(0.78, min(mult, 1.22))))
     scale = eff_short / max(short_edge, 1.0)
     sw = max(64, int(round(w * scale)))
     sh = max(64, int(round(h * scale)))
