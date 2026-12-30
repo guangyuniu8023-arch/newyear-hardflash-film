@@ -1,4 +1,4 @@
 interface:
-  display_name: "新年硬闪胶片写真 · Recraft Hard Flash 老式柯达一次性胶片相片版"
-  short_description: "复刻 2024 小红书爆火 Recraft Hard Flash 极简梦核与老式柯达一次性胶片相片低饱和微做旧质感（去艳丽、不泛黄、不发蓝）：Seedream 5.5 零参考图生成适配人/物/景、单图与多图融合的温柔错位新年构图，固定脚本施加 30mm 塑料透镜柔焦、低饱和褪色中性哑光做旧、ISO 800 银盐颗粒与无乱码石英日期戳"
-  default_prompt: "用 $newyear-hardflash-film 看我上传的照片，按人像、物品或风景及单图/多图意图自动匹配极简国际新年 Recraft Hard Flash 梦核构图，调用端内 Seedream 5.5 生成原片，再运行随包固定脚本施加老式柯达一次性胶片相片（Kodak FunSaver 800）低饱和克制褪色、中性哑光微做旧（不泛黄不冷蓝）、30mm 塑料透镜柔焦、ISO 800 银盐颗粒与复古橙红石英日期戳，私下验收后按原序交付最终高清 PNG。"
+  display_name: "新年硬闪胶片写真 · 纯正 Recraft Hard Flash 200万像素梦核版"
+  short_description: "100% 对标 2024 小红书爆火 Recraft Hard Flash 超现实舞台拼贴语法与早期 200 万像素低像素卡片机/柯达一次性胶片质感：15 套迥异人/物/景构图（全人像中近景大脸锁五官），Seedream 5.5 零参考图生成 + 固定脚本施加 ~440px 低像素 4:2:0 光学、自然微做旧色彩、粗细有机颗粒与无乱码石英日期戳"
+  default_prompt: "用 $newyear-hardflash-film 看我上传的照片，按人像、物品或风景及单图/多图意图从 15 套纯正 Recraft Hard Flash 超现实拼贴场景中智能匹配（人像一律中近景大脸构图锁五官，多图强制轮换不撞景），调用端内 Seedream 5.5 生成原片，再运行随包固定脚本施加早期 200 万像素低像素光学质感、柯达一次性胶片自然微做旧色彩、有机颗粒与复古橙红石英日期戳，私下验收后按原序交付最终高清 PNG。"

@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Deterministic Aged Kodak FunSaver 800 Disposable 35mm Film Photo Engine (v1.7.0).
+"""Deterministic Kodak FunSaver 800 Slightly-Aged Disposable 35mm Film Engine (v1.9.0).
 
 Offline only. Zero external network calls. Uses only Python stdlib, Pillow, and NumPy.
-Calibrated directly to authentic 2024 Recraft V3 Hard Flash + slightly aged real Kodak FunSaver 800
-disposable 35mm film prints (muted low-saturation C-41 dyes, neutral matte aging, ZERO yellowing, ZERO icy blue):
-- True soft 30mm plastic meniscus lens optics (~555px lo-fi optical MTF, ZERO digital sharpening, corner field curvature)
+Calibrated to the golden balance of authentic 2024 Recraft V3 Hard Flash + real Kodak FunSaver 800
+disposable 35mm film prints (rich yet natural vintage saturation, slight neutral matte aging, ZERO yellowing,
+ZERO icy cold blue, and face-preserving ~650px 30mm plastic meniscus lens optics):
+- Face-friendly 30mm plastic meniscus lens optics (~650px lo-fi optical MTF, ZERO digital sharpening, corner softness)
 - Analog YCbCr chroma softness + compact plastic-lens edge lateral chromatic aberration
-- Adaptive de-yellowing & anti-cold-blue highlight neutralizer (clean aged matte off-white, never sepia yellow, never icy blue)
-- Muted old disposable print dye response (lower overall saturation + selective hyper-chroma taming of vivid reds/blues/greens)
-- Subtle neutral matte print aging (gentle low-contrast S-curve, softly lifted neutral-charcoal blacks, neutral silver-gray veil)
-- Neutral uncoated-lens highlight bloom + subtle warm C-41 anti-halation + 30mm optical vignetting
-- Emulsion-merged 7-segment orange-red quartz LED date imprint (100% typo-free, contrast-safe on snow)
-- Organic Kodak ISO 800 silver-halide emulsion grain (finer on flash-lit skin, grittier in underexposed backgrounds)
+- Adaptive black-point anchor + bidirectional de-yellowing & anti-cold-blue neutral highlight guard
+- Balanced nostalgic C-41 dye saturation (alive Kodak film colors; selectively tames only extreme neon chroma > 0.38)
+- Subtle lived-in neutral matte print aging (gentle low-contrast S-curve, softly lifted charcoal blacks, light neutral veil)
+- Neutral uncoated-lens highlight bloom + warm-biased 35mm C-41 anti-halation + 30mm optical vignetting
+- Emulsion-merged 7-segment orange-red quartz LED date imprint (100% typo-free, contrast-safe on bright backgrounds)
+- Organic Kodak ISO 800 silver-halide emulsion grain (fine on flash-lit faces, grittier in underexposed shadows)
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import math
 from pathlib import Path, PureWindowsPath
@@ -27,90 +29,96 @@ import warnings
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps, UnidentifiedImageError
 
-VERSION = "1.7.0"
+VERSION = "1.9.0"
 DEFAULT_AUTO_DATE = "'27 01 01"
 DATE_STAMP_RE = re.compile(r"^[0-9' ./:-]{1,16}$")
 RESAMPLE = Image.Resampling
 MAX_DIM = 8192
 
-# Calibrated to authentic slightly-aged Kodak FunSaver 800 disposable prints:
-# muted dusty C-41 dyes (low saturation, zero neon/vivid pop), neutral matte aging (zero yellowing, zero icy blue), soft 30mm plastic lens
+# Golden-balance Kodak FunSaver 800 slightly-aged print presets:
+# - lofi_short_px=650 preserves close-up facial identity fidelity while eliminating modern 2K HDR crispness
+# - sat_scale=0.93 keeps nostalgic film colors rich and alive (neither overly vivid nor washed-out gray)
+# - subtle neutral matte aging (toe_lift=0.024, veil=0.015) with zero yellowing and zero icy blue cast
 PRESETS = {
     "portrait": {
-        "lofi_short_px": 555,
-        "pre_blur_px": 0.42,
-        "chroma_blur_px": 2.35,
-        "ca_px": 1.70,
-        "contrast": 1.04,
-        "shoulder": 0.914,
-        "sat_scale": 0.79,
-        "chroma_tame": 0.26,
-        "toe_lift": 0.038,
-        "shadow_tint": (-0.004, 0.003, 0.002),
-        "veil_strength": 0.025,
-        "bloom_strength": 0.22,
-        "halation_strength": 0.19,
-        "vignette": 0.29,
+        "lofi_short_px": 440,
+        "pre_blur_px": 0.24,
+        "ccd_2mp_jpeg_q": 76,
+        "chroma_blur_px": 2.20,
+        "ca_px": 1.65,
+        "contrast": 1.09,
+        "shoulder": 0.934,
+        "sat_scale": 0.92,
+        "chroma_tame": 0.15,
+        "toe_lift": 0.025,
+        "shadow_tint": (-0.004, 0.003, 0.003),
+        "veil_strength": 0.016,
+        "bloom_strength": 0.14,
+        "halation_strength": 0.17,
+        "vignette": 0.28,
         "grain_strength": 0.044,
-        "grain_pitch_px": 915.0,
-        "seed": 271701,
+        "grain_pitch_px": 780.0,
+        "seed": 271901,
     },
     "object": {
-        "lofi_short_px": 565,
-        "pre_blur_px": 0.40,
-        "chroma_blur_px": 2.25,
+        "lofi_short_px": 450,
+        "pre_blur_px": 0.22,
+        "ccd_2mp_jpeg_q": 78,
+        "chroma_blur_px": 2.10,
         "ca_px": 1.70,
-        "contrast": 1.05,
-        "shoulder": 0.918,
-        "sat_scale": 0.78,
-        "chroma_tame": 0.27,
-        "toe_lift": 0.036,
+        "contrast": 1.10,
+        "shoulder": 0.938,
+        "sat_scale": 0.93,
+        "chroma_tame": 0.16,
+        "toe_lift": 0.023,
         "shadow_tint": (-0.004, 0.003, 0.003),
-        "veil_strength": 0.024,
-        "bloom_strength": 0.21,
-        "halation_strength": 0.19,
-        "vignette": 0.30,
+        "veil_strength": 0.015,
+        "bloom_strength": 0.14,
+        "halation_strength": 0.18,
+        "vignette": 0.29,
         "grain_strength": 0.045,
-        "grain_pitch_px": 920.0,
-        "seed": 271702,
+        "grain_pitch_px": 790.0,
+        "seed": 271902,
     },
     "landscape": {
-        "lofi_short_px": 560,
-        "pre_blur_px": 0.41,
-        "chroma_blur_px": 2.30,
+        "lofi_short_px": 450,
+        "pre_blur_px": 0.23,
+        "ccd_2mp_jpeg_q": 77,
+        "chroma_blur_px": 2.15,
         "ca_px": 1.75,
-        "contrast": 1.05,
-        "shoulder": 0.916,
-        "sat_scale": 0.78,
-        "chroma_tame": 0.27,
-        "toe_lift": 0.037,
+        "contrast": 1.09,
+        "shoulder": 0.936,
+        "sat_scale": 0.92,
+        "chroma_tame": 0.16,
+        "toe_lift": 0.024,
         "shadow_tint": (-0.004, 0.003, 0.003),
-        "veil_strength": 0.025,
-        "bloom_strength": 0.22,
-        "halation_strength": 0.20,
-        "vignette": 0.30,
-        "grain_strength": 0.045,
-        "grain_pitch_px": 915.0,
-        "seed": 271703,
-    },
-    "multi": {
-        "lofi_short_px": 555,
-        "pre_blur_px": 0.42,
-        "chroma_blur_px": 2.35,
-        "ca_px": 1.70,
-        "contrast": 1.04,
-        "shoulder": 0.914,
-        "sat_scale": 0.79,
-        "chroma_tame": 0.26,
-        "toe_lift": 0.038,
-        "shadow_tint": (-0.004, 0.003, 0.002),
-        "veil_strength": 0.025,
-        "bloom_strength": 0.22,
+        "veil_strength": 0.016,
+        "bloom_strength": 0.15,
         "halation_strength": 0.19,
         "vignette": 0.29,
+        "grain_strength": 0.045,
+        "grain_pitch_px": 785.0,
+        "seed": 271903,
+    },
+    "multi": {
+        "lofi_short_px": 440,
+        "pre_blur_px": 0.24,
+        "ccd_2mp_jpeg_q": 76,
+        "chroma_blur_px": 2.20,
+        "ca_px": 1.65,
+        "contrast": 1.09,
+        "shoulder": 0.934,
+        "sat_scale": 0.92,
+        "chroma_tame": 0.15,
+        "toe_lift": 0.025,
+        "shadow_tint": (-0.004, 0.003, 0.003),
+        "veil_strength": 0.016,
+        "bloom_strength": 0.14,
+        "halation_strength": 0.17,
+        "vignette": 0.28,
         "grain_strength": 0.044,
-        "grain_pitch_px": 915.0,
-        "seed": 271704,
+        "grain_pitch_px": 780.0,
+        "seed": 271904,
     },
 }
 
@@ -206,17 +214,18 @@ def apply_plastic_meniscus_optics(
     rgb: np.ndarray,
     lofi_short_px: int,
     pre_blur_px: float,
+    ccd_2mp_jpeg_q: int,
     chroma_blur_px: float,
     mult: float,
 ) -> np.ndarray:
-    """Authentic Kodak FunSaver 30mm f/10 single-element plastic meniscus lens optics:
-    1. Lo-fi optical MTF (~555px) with ZERO digital sharpening (organic soft analog print profile)
-    2. Center-soft, corner-softer plastic lens field curvature
-    3. Analog C-41 dye-cloud / print-scan YCbCr chroma softness
+    """Authentic early-2000s 2MP CCD & disposable plastic-lens lo-fi optical pipeline:
+    1. True low-megapixel optical resolution (~440px short edge — unmistakable early 2MP lo-fi texture, zero modern 2K HD look)
+    2. Subtle early-2MP compact camera 4:2:0 in-memory JPEG quantization & mild low-res edge structure (tactile lo-fi, not muddy blur)
+    3. Plastic meniscus lens outer corner softness + analog YCbCr chroma softness
     """
     h, w, _ = rgb.shape
     short_edge = float(min(h, w))
-    eff_short = max(390.0, min(short_edge * 0.85, float(lofi_short_px) / max(0.76, min(mult, 1.24))))
+    eff_short = max(340.0, min(short_edge * 0.80, float(lofi_short_px) / max(0.78, min(mult, 1.22))))
     scale = eff_short / max(short_edge, 1.0)
     sw = max(64, int(round(w * scale)))
     sh = max(64, int(round(h * scale)))
@@ -224,25 +233,38 @@ def apply_plastic_meniscus_optics(
     u8 = np.clip(rgb * 255.0 + 0.5, 0, 255).astype(np.uint8)
     im = Image.fromarray(u8, mode="RGB")
 
+    # Step 1: Downsample to genuine early-2MP compact sensor resolution (~440px short edge)
     low = im.resize((sw, sh), RESAMPLE.BILINEAR)
-    r_low = pre_blur_px * min(mult, 1.22)
+    r_low = pre_blur_px * min(mult, 1.20)
     if r_low > 0.08:
         low = low.filter(ImageFilter.GaussianBlur(radius=r_low))
+    # Tiny authentic early-2MP CCD ISP low-res micro-edge so 440px feels like coarse vintage pixels, not blurry soup
+    low = low.filter(ImageFilter.UnsharpMask(radius=0.75, percent=int(round(18 * min(mult, 1.15))), threshold=5))
 
-    arr = np.asarray(low.resize((w, h), RESAMPLE.BICUBIC), dtype=np.float32) / 255.0
+    # Step 2: Authentic early-2002 in-camera 4:2:0 JPEG quantization right on the ~440px low-res grid
+    q = int(np.clip(round(ccd_2mp_jpeg_q - (mult - 1.0) * 10.0), 64, 88))
+    buf = io.BytesIO()
+    low.save(buf, format="JPEG", quality=q, subsampling=2)
+    buf.seek(0)
+    with Image.open(buf) as j_im:
+        low_q = j_im.convert("RGB")
 
-    outer_soft = gaussian_blur_rgb(arr, max(1.6, short_edge * 0.0021 * min(mult, 1.20)))
+    arr = np.asarray(low_q.resize((w, h), RESAMPLE.BICUBIC), dtype=np.float32) / 255.0
+
+    # Step 3: Plastic lens outer corner softness
+    outer_soft = gaussian_blur_rgb(arr, max(1.6, short_edge * 0.0021 * min(mult, 1.18)))
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     ny = (yy - (h - 1) * 0.5) / max(h * 0.5, 1.0)
     nx = (xx - (w - 1) * 0.5) / max(w * 0.5, 1.0)
     r = np.sqrt(nx * nx + ny * ny)
-    corner_w = 0.52 * smoothstep(r, 0.43, 1.28)
+    corner_w = 0.48 * smoothstep(r, 0.45, 1.28)
     arr = arr * (1.0 - corner_w[..., None]) + outer_soft * corner_w[..., None]
 
+    # Step 4: Analog / 2MP chroma softness in YCbCr
     if chroma_blur_px > 0.1:
         y_im = Image.fromarray(np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB").convert("YCbCr")
         y_ch, cb_ch, cr_ch = y_im.split()
-        r_c = chroma_blur_px * (short_edge / 1776.0) * min(mult, 1.22)
+        r_c = chroma_blur_px * (short_edge / 1776.0) * min(mult, 1.20)
         cb_soft = cb_ch.filter(ImageFilter.GaussianBlur(radius=max(0.8, r_c)))
         cr_soft = cr_ch.filter(ImageFilter.GaussianBlur(radius=max(0.8, r_c * 1.14)))
         merged = Image.merge("YCbCr", (y_ch, cb_soft, cr_soft)).convert("RGB")
@@ -261,9 +283,9 @@ def apply_lateral_ca(rgb: np.ndarray, ca_px: float) -> np.ndarray:
     ny = (yy - cy) / max(cy, 1.0)
     nx = (xx - cx) / max(cx, 1.0)
     r2 = nx * nx + ny * ny
-    edge_w = smoothstep(r2, 0.14, 1.75)
-    scale_r = 1.0 - (ca_px / max(w, h)) * 1.52 * edge_w
-    scale_b = 1.0 + (ca_px / max(w, h)) * 1.36 * edge_w
+    edge_w = smoothstep(r2, 0.16, 1.75)
+    scale_r = 1.0 - (ca_px / max(w, h)) * 1.48 * edge_w
+    scale_b = 1.0 + (ca_px / max(w, h)) * 1.32 * edge_w
 
     def sample_channel(ch: np.ndarray, scale: np.ndarray) -> np.ndarray:
         sy = np.clip(cy + (yy - cy) * scale, 0.0, h - 1.001)
@@ -287,7 +309,7 @@ def apply_lateral_ca(rgb: np.ndarray, ca_px: float) -> np.ndarray:
     return out
 
 
-def apply_aged_disposable_print_grade(
+def apply_balanced_kodak_print_grade(
     rgb: np.ndarray,
     contrast: float,
     shoulder: float,
@@ -298,61 +320,66 @@ def apply_aged_disposable_print_grade(
     veil_strength: float,
     mult: float,
 ) -> np.ndarray:
-    """Slightly aged Kodak FunSaver 800 disposable 35mm print tone & dye curve:
-    - Adaptive neutral highlight guard (removes yellowing AND prevents icy cold blue cast)
-    - Gentle low-contrast aged matte paper S-curve & chalky highlight roll-off
-    - Muted faded C-41 dye saturation + selective hyper-chroma taming (tames vivid digital reds/blues/greens)
-    - Softly lifted neutral charcoal-film matte shadows + pure neutral silver-offwhite aging veil
+    """Golden-balance slightly-aged Kodak FunSaver 800 print curve:
+    - Gentle black anchor (prevents double-lifted washed-out fog while keeping filmic shadow softness)
+    - Bidirectional neutral highlight guard (removes yellowing AND prevents icy cold blue cast)
+    - Balanced alive C-41 saturation (rich vintage colors, only softly taming extreme neon chroma > 0.38)
+    - Subtle lived-in neutral matte print aging (gentle charcoal lift + light neutral silver veil)
     """
     x = np.clip(rgb, 0.0, 1.0)
     m_eff = min(mult, 1.22)
 
-    # 1. Neutral highlight guard: strictly de-yellow AND prevent icy cold blue cast
+    # 1. Gentle black anchor if input shadows are overly milky (p2 > 0.044)
     l0 = 0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]
+    p2 = float(np.percentile(l0, 2))
+    bp = min(0.040 * m_eff, max(0.0, (p2 - 0.044) * 0.68))
+    if bp > 1e-4:
+        x = np.clip((x - bp) / max(1.0 - bp * 0.90, 0.75), 0.0, 1.0)
+
+    # 2. Bidirectional neutral highlight guard (strictly no yellowing, no icy cold blue)
     hi_mask = l0 >= float(np.percentile(l0, 88))
     if np.any(hi_mask):
         hi_rgb = x[hi_mask].mean(axis=0)
         yellow_ex = max(0.0, float(hi_rgb[0] - hi_rgb[2]) - 0.010)
-        b_lift = min(0.072, yellow_ex * 0.90 * m_eff)
-        g_lift = min(0.025, max(0.0, float(hi_rgb[0] - hi_rgb[1]) - 0.005) * 0.46 * m_eff)
+        b_lift = min(0.072, yellow_ex * 0.88 * m_eff)
+        g_lift = min(0.025, max(0.0, float(hi_rgb[0] - hi_rgb[1]) - 0.005) * 0.45 * m_eff)
         blue_ex = max(0.0, float(hi_rgb[2] - hi_rgb[0]) - 0.012)
-        r_lift = min(0.050, blue_ex * 0.72 * m_eff)
+        r_lift = min(0.048, blue_ex * 0.72 * m_eff)
         wb_w = (0.35 + 0.65 * smoothstep(l0, 0.20, 0.85))[..., None]
         wb = np.array([1.0 + r_lift, 1.0 + g_lift, 1.0 + b_lift], dtype=np.float32)[None, None, :]
         x = np.clip(x * (1.0 + wb_w * (wb - 1.0)), 0.0, 1.0)
 
-    # 2. Gentle aged matte-print S-curve + soft chalky highlight shoulder
-    pivot = 0.42
+    # 3. Balanced Kodak FunSaver C-41 S-curve + smooth organic highlight shoulder
+    pivot = 0.415
     eff_c = 1.0 + (contrast - 1.0) * m_eff
     low = pivot * np.power(np.clip(x / pivot, 0.0, 1.0), eff_c)
-    high = 1.0 - (1.0 - pivot) * np.power(np.clip((1.0 - x) / (1.0 - pivot), 0.0, 1.0), eff_c * 0.88)
+    high = 1.0 - (1.0 - pivot) * np.power(np.clip((1.0 - x) / (1.0 - pivot), 0.0, 1.0), eff_c * 0.90)
     s = np.where(x < pivot, low, high)
 
-    over = np.maximum(s - 0.68, 0.0) / 0.32
-    rolled = 0.68 + (shoulder - 0.68) * (1.0 - np.exp(-over * 2.30)) / (1.0 - math.exp(-2.30))
-    s = np.where(s > 0.68, rolled, s)
+    over = np.maximum(s - 0.70, 0.0) / 0.30
+    rolled = 0.70 + (shoulder - 0.70) * (1.0 - np.exp(-over * 2.25)) / (1.0 - math.exp(-2.25))
+    s = np.where(s > 0.70, rolled, s)
 
-    # 3. Muted faded C-41 dye response + selective hyper-chroma taming (eliminates vivid digital look)
+    # 4. Alive vintage film saturation (never drained gray; only gently tames extreme neon chroma > 0.38)
     l1 = 0.299 * s[..., 0] + 0.587 * s[..., 1] + 0.114 * s[..., 2]
     chroma = np.max(s, axis=-1) - np.min(s, axis=-1)
-    # Gently adapt base desaturation so already-muted scenes stay tasteful while vivid scenes are cleanly tamed
+    # Guard against already-low-chroma inputs becoming washed out
     mean_chroma = float(np.mean(chroma))
-    adapt_sat = float(np.clip(sat_scale + max(0.0, 0.095 - mean_chroma) * 0.55, 0.74, 0.88))
+    adapt_sat = float(np.clip(sat_scale + max(0.0, 0.105 - mean_chroma) * 0.60, 0.90, 1.00))
     base_sat = 1.0 + (adapt_sat - 1.0) * m_eff
-    hi_fade = 1.0 - (0.18 * m_eff) * smoothstep(l1, 0.62, 0.94)
-    sh_fade = 1.0 - (0.14 * m_eff) * (1.0 - smoothstep(l1, 0.04, 0.26))
-    tame = 1.0 - (chroma_tame * m_eff) * smoothstep(chroma, 0.22, 0.72)
-    eff_sat = np.clip(base_sat * hi_fade * sh_fade * tame, 0.42, 1.05)[..., None]
+    hi_fade = 1.0 - (0.09 * m_eff) * smoothstep(l1, 0.66, 0.95)
+    tame = 1.0 - (chroma_tame * m_eff) * smoothstep(chroma, 0.38, 0.80)
+    eff_sat = np.clip(base_sat * hi_fade * tame, 0.68, 1.05)[..., None]
     s = np.clip(l1[..., None] + (s - l1[..., None]) * eff_sat, 0.0, 1.0)
 
-    # 4. Softly lifted neutral-charcoal aged matte blacks (subtle C-41 dark emulsion base, NOT brown/yellow)
+    # 5. Subtle lived-in neutral matte print shadow floor (NOT dusty gray fog, NOT brown/yellow)
     l2 = 0.299 * s[..., 0] + 0.587 * s[..., 1] + 0.114 * s[..., 2]
-    w_deep = np.power(1.0 - smoothstep(l2, 0.0, 0.38), 1.75)[..., None]
+    w_deep = np.power(1.0 - smoothstep(l2, 0.0, 0.36), 1.80)[..., None]
     s = s + (toe_lift * m_eff) * w_deep * (1.0 - s)
     st = np.array(shadow_tint, dtype=np.float32)[None, None, :] * m_eff
     s = np.clip(s + w_deep * st, 0.0, 1.0)
 
-    # 5. Subtle neutral matte aged-print stray-light veil (pure neutral silver-offwhite, ZERO yellow stain!)
+    # 6. Light pure-neutral matte paper stray-light veil (zero yellowing)
     if veil_strength > 1e-4:
         veil_color = np.array([0.89, 0.89, 0.88], dtype=np.float32)[None, None, :]
         v = veil_strength * m_eff
@@ -366,31 +393,32 @@ def apply_film_bloom_and_halation(
     bloom_strength: float,
     halation_strength: float,
 ) -> np.ndarray:
-    """Neutral uncoated plastic-lens soft highlight bloom + warm-biased 35mm C-41 red-orange halation."""
+    """Neutral uncoated plastic-lens soft highlight bloom (strictly light sources/extreme speculars > 0.78,
+    never adding glossy shine to human faces) + warm-biased 35mm C-41 red-orange halation."""
     h, w, _ = rgb.shape
     short_edge = float(min(h, w))
     out = rgb
 
     if bloom_strength > 1e-4:
         luma = 0.299 * out[..., 0] + 0.587 * out[..., 1] + 0.114 * out[..., 2]
-        bmask = smoothstep(luma, 0.56, 0.91)[..., None]
+        bmask = smoothstep(luma, 0.78, 0.97)[..., None]
         bright_only = out * bmask
-        b_mid = gaussian_blur_rgb(bright_only, max(5.0, short_edge * 0.010))
-        b_wide = gaussian_blur_rgb(bright_only, max(12.0, short_edge * 0.025))
+        b_mid = gaussian_blur_rgb(bright_only, max(4.8, short_edge * 0.0095))
+        b_wide = gaussian_blur_rgb(bright_only, max(11.5, short_edge * 0.024))
         bloom_tint = np.array([1.000, 0.994, 0.985], dtype=np.float32)[None, None, :]
         bloom = (b_mid * 0.62 + b_wide * 0.38) * bloom_tint * bloom_strength
-        out = np.clip(1.0 - (1.0 - out) * (1.0 - np.clip(bloom, 0.0, 0.46)), 0.0, 1.0)
+        out = np.clip(1.0 - (1.0 - out) * (1.0 - np.clip(bloom, 0.0, 0.38)), 0.0, 1.0)
 
     if halation_strength > 1e-4:
-        warmth = smoothstep(out[..., 0] - out[..., 2], 0.04, 0.22)
+        warmth = smoothstep(out[..., 0] - out[..., 2], 0.06, 0.24)
         peak = np.max(out, axis=-1)
-        hmask = (smoothstep(peak, 0.74, 0.96) ** 1.45) * (0.30 + 0.70 * warmth)
+        hmask = (smoothstep(peak, 0.80, 0.97) ** 1.50) * (0.25 + 0.75 * warmth)
         b_tight = gaussian_blur_gray(hmask, max(2.2, short_edge * 0.0046))
         b_wide = gaussian_blur_gray(hmask, max(6.8, short_edge * 0.0160))
         tight_rgb = np.stack([b_tight * 1.00, b_tight * 0.44, b_tight * 0.16], axis=-1)
         wide_rgb = np.stack([b_wide * 0.96, b_wide * 0.17, b_wide * 0.05], axis=-1)
         halo = (tight_rgb * 0.56 + wide_rgb * 0.44) * halation_strength
-        out = np.clip(1.0 - (1.0 - out) * (1.0 - np.clip(halo, 0.0, 0.56)), 0.0, 1.0)
+        out = np.clip(1.0 - (1.0 - out) * (1.0 - np.clip(halo, 0.0, 0.52)), 0.0, 1.0)
 
     return out
 
@@ -411,8 +439,8 @@ def apply_flash_vignette(rgb: np.ndarray, strength: float) -> np.ndarray:
 
 def apply_kodak_800_grain_and_dust(rgb: np.ndarray, strength: float, pitch_px: float, seed: int) -> np.ndarray:
     """Authentic Kodak FunSaver ISO 800 C-41 silver-halide emulsion grain:
-    finer on flash-lit skin, organically grittier in underexposed shadow backgrounds,
-    plus subtle aged-print scan micro-dust specks strictly away from central face zone.
+    fine and clean on close-up flash-lit faces, organically grittier in underexposed shadow backgrounds,
+    plus subtle aged-print micro-dust specks strictly away from central face zone.
     """
     if strength <= 1e-4:
         return rgb
@@ -427,7 +455,7 @@ def apply_kodak_800_grain_and_dust(rgb: np.ndarray, strength: float, pitch_px: f
     fine = rng.standard_normal((gh, gw), dtype=np.float32)
     fine_im = Image.fromarray(
         np.clip((fine * 0.22 + 0.5) * 255.0, 0, 255).astype(np.uint8), mode="L"
-    ).filter(ImageFilter.GaussianBlur(radius=0.34))
+    ).filter(ImageFilter.GaussianBlur(radius=0.33))
     if (gw, gh) != (w, h):
         fine_im = fine_im.resize((w, h), RESAMPLE.BICUBIC)
     fine_f = (np.asarray(fine_im, dtype=np.float32) / 255.0 - 0.5) * 4.5
@@ -439,26 +467,26 @@ def apply_kodak_800_grain_and_dust(rgb: np.ndarray, strength: float, pitch_px: f
     ).resize((w, h), RESAMPLE.BICUBIC)
     clump_f = (np.asarray(clump_im, dtype=np.float32) / 255.0 - 0.5) * 4.5
 
-    mono = fine_f * 0.52 + clump_f * 0.48
+    mono = fine_f * 0.55 + clump_f * 0.45
     grain_rgb = np.stack([mono * 1.005, mono * 0.996, mono * 1.006], axis=-1)
 
     luma = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
-    weight = (1.16 - 0.24 * smoothstep(luma, 0.08, 0.35)) * (1.0 - 0.58 * smoothstep(luma, 0.55, 0.92))
+    weight = (1.16 - 0.24 * smoothstep(luma, 0.08, 0.35)) * (1.0 - 0.60 * smoothstep(luma, 0.54, 0.92))
     out = np.clip(rgb + grain_rgb * (strength * weight[..., None]), 0.0, 1.0)
 
     dust_mask = Image.new("L", (w, h), 0)
     ddraw = ImageDraw.Draw(dust_mask)
-    for _ in range(14):
+    for _ in range(12):
         dx = int(rng.integers(int(w * 0.04), int(w * 0.96)))
         dy = int(rng.integers(int(h * 0.04), int(h * 0.96)))
-        if int(w * 0.28) < dx < int(w * 0.72) and int(h * 0.22) < dy < int(h * 0.62):
+        if int(w * 0.22) < dx < int(w * 0.78) and int(h * 0.14) < dy < int(h * 0.66):
             continue
-        dr = max(1, int(round(short_edge * float(rng.uniform(0.0007, 0.0014)))))
-        val = int(rng.integers(110, 185))
+        dr = max(1, int(round(short_edge * float(rng.uniform(0.0007, 0.0013)))))
+        val = int(rng.integers(105, 180))
         ddraw.ellipse([dx - dr, dy - dr, dx + dr, dy + dr], fill=val)
     dust_arr = np.asarray(dust_mask.filter(ImageFilter.GaussianBlur(radius=0.8)), dtype=np.float32) / 255.0
     dust_tint = np.array([0.92, 0.92, 0.91], dtype=np.float32)[None, None, :]
-    out = np.clip(1.0 - (1.0 - out) * (1.0 - dust_arr[..., None] * dust_tint * 0.48), 0.0, 1.0)
+    out = np.clip(1.0 - (1.0 - out) * (1.0 - dust_arr[..., None] * dust_tint * 0.44), 0.0, 1.0)
     return out
 
 
@@ -544,9 +572,9 @@ def apply_quartz_date_stamp(rgb: np.ndarray, text: str) -> np.ndarray:
             seg(x + int(digit_w * 0.58), y + pad, x + pad, y + digit_h - pad)
         x += char_advance(ch)
 
-    core = np.asarray(mask_im.filter(ImageFilter.GaussianBlur(radius=max(1.4, stroke * 0.62))), dtype=np.float32) / 255.0
-    halo = np.asarray(mask_im.filter(ImageFilter.GaussianBlur(radius=max(3.6, stroke * 1.98))), dtype=np.float32) / 255.0
-    wide = np.asarray(mask_im.filter(ImageFilter.GaussianBlur(radius=max(7.2, stroke * 3.70))), dtype=np.float32) / 255.0
+    core = np.asarray(mask_im.filter(ImageFilter.GaussianBlur(radius=max(1.4, stroke * 0.60))), dtype=np.float32) / 255.0
+    halo = np.asarray(mask_im.filter(ImageFilter.GaussianBlur(radius=max(3.5, stroke * 1.95))), dtype=np.float32) / 255.0
+    wide = np.asarray(mask_im.filter(ImageFilter.GaussianBlur(radius=max(7.0, stroke * 3.60))), dtype=np.float32) / 255.0
 
     patch_luma = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
     bright_bg = smoothstep(patch_luma, 0.54, 0.85)
@@ -554,15 +582,15 @@ def apply_quartz_date_stamp(rgb: np.ndarray, text: str) -> np.ndarray:
     base = rgb * darken[..., None]
 
     stamp = (
-        np.stack([core * 0.94, core * 0.45, core * 0.12], axis=-1) * 0.84
-        + np.stack([halo * 0.96, halo * 0.22, halo * 0.05], axis=-1) * 0.66
-        + np.stack([wide * 0.86, wide * 0.09, wide * 0.02], axis=-1) * 0.28
+        np.stack([core * 0.95, core * 0.46, core * 0.12], axis=-1) * 0.85
+        + np.stack([halo * 0.97, halo * 0.22, halo * 0.04], axis=-1) * 0.67
+        + np.stack([wide * 0.87, wide * 0.09, wide * 0.02], axis=-1) * 0.28
     )
-    return np.clip(1.0 - (1.0 - base) * (1.0 - np.clip(stamp, 0.0, 0.94)), 0.0, 1.0)
+    return np.clip(1.0 - (1.0 - base) * (1.0 - np.clip(stamp, 0.0, 0.95)), 0.0, 1.0)
 
 
 def build_qa_compare(before: Image.Image, after: Image.Image, dest: Path) -> None:
-    """Build private QA sheet: full Before/After + 1:1 aged plastic-lens crop + 1:1 bottom-right stamp crop."""
+    """Build private QA sheet: full Before/After + 1:1 close-up face/detail crop + 1:1 bottom-right stamp crop."""
     tw = 540
     th = int(round(tw * before.height / before.width))
     b_small = before.resize((tw, th), RESAMPLE.LANCZOS)
@@ -573,7 +601,7 @@ def build_qa_compare(before: Image.Image, after: Image.Image, dest: Path) -> Non
     ch = min(crop_h, before.height)
 
     cx1 = max(0, (before.width - cw) // 2)
-    cy1 = max(0, min(before.height - ch, int(before.height * 0.30)))
+    cy1 = max(0, min(before.height - ch, int(before.height * 0.26)))
     b_c1 = before.crop((cx1, cy1, cx1 + cw, cy1 + ch)).resize((tw, crop_h), RESAMPLE.LANCZOS)
     a_c1 = after.crop((cx1, cy1, cx1 + cw, cy1 + ch)).resize((tw, crop_h), RESAMPLE.LANCZOS)
 
@@ -589,7 +617,7 @@ def build_qa_compare(before: Image.Image, after: Image.Image, dest: Path) -> Non
     sheet = Image.new("RGB", (canvas_w, canvas_h), (18, 20, 24))
     draw = ImageDraw.Draw(sheet)
     draw.text((pad, 6), "BEFORE (Seedream 5.5 Raw 2K)", fill=(224, 228, 236))
-    draw.text((tw + pad * 2, 6), "AFTER (Aged Kodak Disposable Print: Muted Dyes + Neutral Matte + ISO 800 Grain)", fill=(235, 228, 212))
+    draw.text((tw + pad * 2, 6), "AFTER (Early-2MP Lo-Fi CCD + Matte Kodak 800 Print + Coarse Grain)", fill=(255, 226, 168))
 
     sheet.paste(b_small, (pad, header))
     sheet.paste(a_small, (tw + pad * 2, header))
@@ -653,17 +681,18 @@ def process_photo(out_dir: Path, conf: dict) -> dict:
     cfg = PRESETS[preset]
     mult = POLISH_MULT[polish]
 
-    # Physical slightly-aged Kodak FunSaver 800 disposable 35mm print pipeline:
-    # 30mm plastic meniscus lens optics -> Edge CA -> Neutral aged matte print & muted C-41 dyes -> Neutral bloom & warm halation -> 30mm flash vignette -> Quartz date imprint -> Organic ISO 800 grain & micro dust
+    # Physical Kodak FunSaver 800 balanced slightly-aged print pipeline:
+    # 650px plastic meniscus lens optics -> Edge CA -> Balanced Kodak C-41 slight-aged matte grade -> Neutral bloom & warm halation -> 30mm flash vignette -> Quartz date imprint -> Organic ISO 800 grain
     arr = apply_plastic_meniscus_optics(
         arr,
         cfg["lofi_short_px"],
         cfg["pre_blur_px"],
+        cfg["ccd_2mp_jpeg_q"],
         cfg["chroma_blur_px"],
         mult,
     )
     arr = apply_lateral_ca(arr, cfg["ca_px"] * min(mult, 1.22))
-    arr = apply_aged_disposable_print_grade(
+    arr = apply_balanced_kodak_print_grade(
         arr,
         cfg["contrast"],
         cfg["shoulder"],
@@ -714,7 +743,7 @@ def process_photo(out_dir: Path, conf: dict) -> dict:
             "preset": preset,
             "polish": polish,
             "date_stamp_text": date_text,
-            "aged_kodak_disposable_applied": True,
+            "balanced_kodak_800_applied": True,
             "plastic_lens_optics_applied": True,
             "silver_grain_applied": True,
             "quartz_stamp_applied": bool(date_text),
